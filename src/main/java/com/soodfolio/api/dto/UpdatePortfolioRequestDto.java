@@ -17,7 +17,7 @@ public class UpdatePortfolioRequestDto {
 
     private String fullName;
 
-    @Pattern(regexp = "^$|^(https?://|/api/v1/uploads/).*", message = "{validation.url.invalid}")
+    @Pattern(regexp = "^$|^(https?://|/uploads/|/api/v1/uploads/|/images/).*", message = "{validation.url.invalid}")
     private String avatarUrl;
 
     @NotBlank(message = "{validation.portfolio.title.not_blank}")

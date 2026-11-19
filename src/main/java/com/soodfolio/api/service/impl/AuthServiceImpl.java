@@ -530,6 +530,9 @@ public class AuthServiceImpl implements AuthService {
                 form.add("client_secret", googleClientSecret.trim());
                 form.add("redirect_uri", redirectUri.trim());
                 form.add("grant_type", "authorization_code");
+                if (request.getCodeVerifier() != null && !request.getCodeVerifier().isBlank()) {
+                    form.add("code_verifier", request.getCodeVerifier().trim());
+                }
 
                 Map<String, Object> tokenResponse = restClient.post()
                         .uri("https://oauth2.googleapis.com/token")

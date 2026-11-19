@@ -7,6 +7,7 @@ import com.soodfolio.api.dto.UpdatePortfolioRequestDto;
 import com.soodfolio.api.entity.AnalyticsView;
 import com.soodfolio.api.entity.Portfolio;
 import com.soodfolio.api.entity.SocialLink;
+import com.soodfolio.api.exception.BadRequestException;
 import com.soodfolio.api.exception.ResourceNotFoundException;
 import com.soodfolio.api.repository.AnalyticsViewRepository;
 import com.soodfolio.api.repository.PortfolioRepository;
@@ -87,13 +88,28 @@ public class PortfolioServiceImpl implements PortfolioService {
         Portfolio portfolio = portfolioRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Portfolio", "userId", userId));
 
-        if (request.getFullName() != null && !request.getFullName().isBlank() && portfolio.getUser() != null) {
-            portfolio.getUser().setFullName(request.getFullName().trim());
-            userRepository.save(portfolio.getUser());
-        }
-        if (request.getAvatarUrl() != null && portfolio.getUser() != null) {
-            portfolio.getUser().setAvatarUrl(request.getAvatarUrl().trim());
-            userRepository.save(portfolio.getUser());
+        if (portfolio.getUser() != null) {
+            boolean userUpdated = false;
+            if (request.getFullName() != null && !request.getFullName().isBlank()) {
+                portfolio.getUser().setFullName(request.getFullName().trim());
+                userUpdated = true;
+            }
+            if (request.getAvatarUrl() != null) {
+                String raw = request.getAvatarUrl().trim();
+                String lower = raw.toLowerCase();
+                if (lower.startsWith("data:") || lower.startsWith("javascript:")) {
+                    throw new BadRequestException("URL ảnh đại diện không hợp lệ (không hỗ trợ base64 data URI hay script)");
+                }
+                if (!raw.isEmpty() && !lower.startsWith("http://") && !lower.startsWith("https://")
+                        && !lower.startsWith("/uploads/") && !lower.startsWith("/api/v1/uploads/") && !lower.startsWith("/images/")) {
+                    throw new BadRequestException("URL ảnh đại diện không hợp lệ");
+                }
+                portfolio.getUser().setAvatarUrl(raw.isEmpty() ? null : raw);
+                userUpdated = true;
+            }
+            if (userUpdated) {
+                userRepository.save(portfolio.getUser());
+            }
         }
 
         portfolio.setTitle(request.getTitle());

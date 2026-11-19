@@ -7,6 +7,7 @@ import com.soodfolio.api.dto.UpdatePortfolioRequestDto;
 import com.soodfolio.api.entity.AnalyticsView;
 import com.soodfolio.api.entity.Portfolio;
 import com.soodfolio.api.entity.User;
+import com.soodfolio.api.exception.BadRequestException;
 import com.soodfolio.api.exception.ResourceNotFoundException;
 import com.soodfolio.api.repository.AnalyticsViewRepository;
 import com.soodfolio.api.repository.PortfolioRepository;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -361,5 +364,133 @@ class PortfolioServiceTest {
         Optional<PortfolioResponseDto> customResult = portfolioService.getPortfolioByUsername("alex");
         assertThat(customResult).isPresent();
         assertThat(customResult.get().getThemeConfig()).isEqualTo(customTheme);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "https://res.cloudinary.com/demo/image/upload/sample.jpg",
+            "/images/avatar.jpg",
+            "/uploads/avatar.png",
+            "/api/v1/uploads/avatar.webp"
+    })
+    @DisplayName("Should update user.fullName and user.avatarUrl when valid avatarUrl is provided")
+    void shouldUpdateFullNameAndAvatarUrlWhenValidUrlProvided(String validAvatarUrl) {
+        UpdatePortfolioRequestDto request = UpdatePortfolioRequestDto.builder()
+                .title("Alex Nguyen")
+                .fullName("Alex Nguyen Renamed")
+                .avatarUrl(validAvatarUrl)
+                .build();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+        when(portfolioRepository.save(any(Portfolio.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PortfolioResponseDto response = portfolioService.updatePortfolio(userId, request);
+
+        assertThat(response).isNotNull();
+        assertThat(user.getFullName()).isEqualTo("Alex Nguyen Renamed");
+        assertThat(user.getAvatarUrl()).isEqualTo(validAvatarUrl);
+        assertThat(response.getFullName()).isEqualTo("Alex Nguyen Renamed");
+        assertThat(response.getAvatarUrl()).isEqualTo(validAvatarUrl);
+
+        verify(userRepository).save(user);
+        verify(portfolioRepository).save(portfolio);
+    }
+
+    @Test
+    @DisplayName("Should preserve existing user.fullName and user.avatarUrl when request fields are null")
+    void shouldPreserveExistingFullNameAndAvatarUrlWhenRequestFieldsAreNull() {
+        user.setFullName("Original FullName");
+        user.setAvatarUrl("https://existing.cdn.com/avatar.jpg");
+
+        UpdatePortfolioRequestDto request = UpdatePortfolioRequestDto.builder()
+                .title("Alex Nguyen")
+                .fullName(null)
+                .avatarUrl(null)
+                .build();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+        when(portfolioRepository.save(any(Portfolio.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PortfolioResponseDto response = portfolioService.updatePortfolio(userId, request);
+
+        assertThat(response).isNotNull();
+        assertThat(user.getFullName()).isEqualTo("Original FullName");
+        assertThat(user.getAvatarUrl()).isEqualTo("https://existing.cdn.com/avatar.jpg");
+        assertThat(response.getFullName()).isEqualTo("Original FullName");
+        assertThat(response.getAvatarUrl()).isEqualTo("https://existing.cdn.com/avatar.jpg");
+
+        verify(userRepository, never()).save(any());
+        verify(portfolioRepository).save(portfolio);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA...",
+            "DATA:image/jpeg;base64,/9j/4AAQSkZJRgABAQ...",
+            "javascript:alert(1)",
+            "JAVASCRIPT:void(0)"
+    })
+    @DisplayName("Should throw BadRequestException when avatarUrl is base64 data URI or javascript scheme")
+    void shouldThrowBadRequestExceptionWhenAvatarUrlIsBase64OrJavascript(String maliciousUrl) {
+        UpdatePortfolioRequestDto request = UpdatePortfolioRequestDto.builder()
+                .title("Alex Nguyen")
+                .avatarUrl(maliciousUrl)
+                .build();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+
+        assertThatThrownBy(() -> portfolioService.updatePortfolio(userId, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("URL ảnh đại diện không hợp lệ (không hỗ trợ base64 data URI hay script)");
+
+        verify(userRepository, never()).save(any());
+        verify(portfolioRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ftp://files.example.com/avatar.png",
+            "file:///etc/passwd",
+            "invalid-url-string",
+            "relative/path/without/leading/slash.jpg"
+    })
+    @DisplayName("Should throw BadRequestException when avatarUrl is an invalid URL string")
+    void shouldThrowBadRequestExceptionWhenAvatarUrlIsInvalidFormat(String invalidUrl) {
+        UpdatePortfolioRequestDto request = UpdatePortfolioRequestDto.builder()
+                .title("Alex Nguyen")
+                .avatarUrl(invalidUrl)
+                .build();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+
+        assertThatThrownBy(() -> portfolioService.updatePortfolio(userId, request))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("URL ảnh đại diện không hợp lệ");
+
+        verify(userRepository, never()).save(any());
+        verify(portfolioRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should set user.avatarUrl to null when avatarUrl is empty string")
+    void shouldSetAvatarUrlToNullWhenAvatarUrlIsEmptyString() {
+        user.setAvatarUrl("https://existing.cdn.com/avatar.jpg");
+
+        UpdatePortfolioRequestDto request = UpdatePortfolioRequestDto.builder()
+                .title("Alex Nguyen")
+                .avatarUrl("")
+                .build();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+        when(portfolioRepository.save(any(Portfolio.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PortfolioResponseDto response = portfolioService.updatePortfolio(userId, request);
+
+        assertThat(response).isNotNull();
+        assertThat(user.getAvatarUrl()).isNull();
+        assertThat(response.getAvatarUrl()).isNull();
+
+        verify(userRepository).save(user);
+        verify(portfolioRepository).save(portfolio);
     }
 }

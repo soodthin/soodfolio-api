@@ -100,6 +100,7 @@ public class AuthDtos {
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
+    @Builder
     public static class OAuthExchangeRequest {
         @NotBlank(message = "Provider is required (GITHUB or GOOGLE)")
         private String provider;
@@ -109,6 +110,14 @@ public class AuthDtos {
 
         private String redirectUri;
         private String state;
+        private String codeVerifier;
+
+        public OAuthExchangeRequest(String provider, String code, String redirectUri, String state) {
+            this.provider = provider;
+            this.code = code;
+            this.redirectUri = redirectUri;
+            this.state = state;
+        }
     }
 
     @Data

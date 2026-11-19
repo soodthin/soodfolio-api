@@ -24,15 +24,20 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -449,5 +454,204 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.exchangeOAuthCode(request))
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessageContaining("GitHub OAuth client credentials are not configured");
+    }
+
+    @Test
+    @DisplayName("OAuthExchangeRequest should accept and expose codeVerifier via builder, constructor, and getter/setter")
+    void shouldAcceptCodeVerifierInOAuthExchangeRequest() {
+        // 1. Via builder
+        AuthDtos.OAuthExchangeRequest reqFromBuilder = AuthDtos.OAuthExchangeRequest.builder()
+                .provider("GOOGLE")
+                .code("code-123")
+                .redirectUri("http://localhost:3000/auth/callback/google")
+                .state("state-456")
+                .codeVerifier("verifier-builder-789")
+                .build();
+        assertThat(reqFromBuilder.getCodeVerifier()).isEqualTo("verifier-builder-789");
+        assertThat(reqFromBuilder.getProvider()).isEqualTo("GOOGLE");
+        assertThat(reqFromBuilder.getCode()).isEqualTo("code-123");
+        assertThat(reqFromBuilder.getRedirectUri()).isEqualTo("http://localhost:3000/auth/callback/google");
+        assertThat(reqFromBuilder.getState()).isEqualTo("state-456");
+
+        // 2. Via AllArgsConstructor (5 args)
+        AuthDtos.OAuthExchangeRequest reqFromAllArgs = new AuthDtos.OAuthExchangeRequest(
+                "GOOGLE",
+                "code-123",
+                "http://localhost:3000/auth/callback/google",
+                "state-456",
+                "verifier-allargs-999"
+        );
+        assertThat(reqFromAllArgs.getCodeVerifier()).isEqualTo("verifier-allargs-999");
+
+        // 3. Via 4-arg legacy constructor and setter
+        AuthDtos.OAuthExchangeRequest reqFromLegacy = new AuthDtos.OAuthExchangeRequest(
+                "GOOGLE",
+                "code-123",
+                "http://localhost:3000/auth/callback/google",
+                "state-456"
+        );
+        assertThat(reqFromLegacy.getCodeVerifier()).isNull();
+        reqFromLegacy.setCodeVerifier("verifier-setter-111");
+        assertThat(reqFromLegacy.getCodeVerifier()).isEqualTo("verifier-setter-111");
+    }
+
+    @Test
+    @DisplayName("Google OAuth exchange should include code_verifier in token form payload when codeVerifier is provided")
+    void shouldIncludeCodeVerifierInGoogleTokenPayloadWhenCodeVerifierProvided() {
+        RestClient mockRestClient = mock(RestClient.class);
+        RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-pkce");
+
+        ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
+        ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
+
+        when(userRepository.findByEmail("googledev@example.com")).thenReturn(Optional.empty());
+        when(portfolioRepository.existsByUsername("googledev")).thenReturn(false);
+        when(tokenProvider.generateAccessToken(any(UserPrincipal.class))).thenReturn("access-token-pkce");
+        when(tokenProvider.getExpirationMs()).thenReturn(900000L);
+        when(refreshTokenService.createRefreshToken(any(User.class))).thenReturn(refreshToken);
+
+        AuthDtos.OAuthExchangeRequest request = AuthDtos.OAuthExchangeRequest.builder()
+                .provider("GOOGLE")
+                .code("google-auth-code-pkce")
+                .redirectUri("http://localhost:3000/auth/callback/google")
+                .state("state-pkce-123")
+                .codeVerifier("pkce-verifier-string-987654321")
+                .build();
+
+        AuthDtos.AuthResponse response = authService.exchangeOAuthCode(request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getAccessToken()).isEqualTo("access-token-pkce");
+        assertThat(response.getUser().getEmail()).isEqualTo("googledev@example.com");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<MultiValueMap<String, String>> formCaptor = ArgumentCaptor.forClass(MultiValueMap.class);
+        verify(postBodySpec).body(formCaptor.capture());
+
+        MultiValueMap<String, String> form = formCaptor.getValue();
+        assertThat(form.getFirst("code_verifier")).isEqualTo("pkce-verifier-string-987654321");
+        assertThat(form.getFirst("code")).isEqualTo("google-auth-code-pkce");
+        assertThat(form.getFirst("client_id")).isEqualTo("test-google-client-id");
+        assertThat(form.getFirst("client_secret")).isEqualTo("test-google-client-secret");
+        assertThat(form.getFirst("redirect_uri")).isEqualTo("http://localhost:3000/auth/callback/google");
+        assertThat(form.getFirst("grant_type")).isEqualTo("authorization_code");
+    }
+
+    @Test
+    @DisplayName("Google OAuth exchange should omit code_verifier when codeVerifier is null and succeed without crashing")
+    void shouldOmitCodeVerifierWhenNullAndExchangeSuccessfully() {
+        RestClient mockRestClient = mock(RestClient.class);
+        RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-nopkce");
+
+        ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
+        ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
+
+        when(userRepository.findByEmail("googledev@example.com")).thenReturn(Optional.empty());
+        when(portfolioRepository.existsByUsername("googledev")).thenReturn(false);
+        when(tokenProvider.generateAccessToken(any(UserPrincipal.class))).thenReturn("access-token-nopkce");
+        when(tokenProvider.getExpirationMs()).thenReturn(900000L);
+        when(refreshTokenService.createRefreshToken(any(User.class))).thenReturn(refreshToken);
+
+        AuthDtos.OAuthExchangeRequest request = AuthDtos.OAuthExchangeRequest.builder()
+                .provider("GOOGLE")
+                .code("google-auth-code-null-verifier")
+                .redirectUri("http://localhost:3000/auth/callback/google")
+                .state("state-null-123")
+                .codeVerifier(null)
+                .build();
+
+        AuthDtos.AuthResponse response = authService.exchangeOAuthCode(request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getAccessToken()).isEqualTo("access-token-nopkce");
+        assertThat(response.getUser().getEmail()).isEqualTo("googledev@example.com");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<MultiValueMap<String, String>> formCaptor = ArgumentCaptor.forClass(MultiValueMap.class);
+        verify(postBodySpec).body(formCaptor.capture());
+
+        MultiValueMap<String, String> form = formCaptor.getValue();
+        assertThat(form.containsKey("code_verifier")).isFalse();
+        assertThat(form.getFirst("code")).isEqualTo("google-auth-code-null-verifier");
+        assertThat(form.getFirst("grant_type")).isEqualTo("authorization_code");
+    }
+
+    @Test
+    @DisplayName("Google OAuth exchange should omit code_verifier when codeVerifier is blank whitespace and succeed without crashing")
+    void shouldOmitCodeVerifierWhenBlankWhitespaceAndExchangeSuccessfully() {
+        RestClient mockRestClient = mock(RestClient.class);
+        RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-blank");
+
+        ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
+        ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
+
+        when(userRepository.findByEmail("googledev@example.com")).thenReturn(Optional.empty());
+        when(portfolioRepository.existsByUsername("googledev")).thenReturn(false);
+        when(tokenProvider.generateAccessToken(any(UserPrincipal.class))).thenReturn("access-token-blank");
+        when(tokenProvider.getExpirationMs()).thenReturn(900000L);
+        when(refreshTokenService.createRefreshToken(any(User.class))).thenReturn(refreshToken);
+
+        AuthDtos.OAuthExchangeRequest request = AuthDtos.OAuthExchangeRequest.builder()
+                .provider("GOOGLE")
+                .code("google-auth-code-blank-verifier")
+                .redirectUri("http://localhost:3000/auth/callback/google")
+                .state("state-blank-123")
+                .codeVerifier("   ")
+                .build();
+
+        AuthDtos.AuthResponse response = authService.exchangeOAuthCode(request);
+
+        assertThat(response).isNotNull();
+        assertThat(response.getAccessToken()).isEqualTo("access-token-blank");
+        assertThat(response.getUser().getEmail()).isEqualTo("googledev@example.com");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<MultiValueMap<String, String>> formCaptor = ArgumentCaptor.forClass(MultiValueMap.class);
+        verify(postBodySpec).body(formCaptor.capture());
+
+        MultiValueMap<String, String> form = formCaptor.getValue();
+        assertThat(form.containsKey("code_verifier")).isFalse();
+        assertThat(form.getFirst("code")).isEqualTo("google-auth-code-blank-verifier");
+        assertThat(form.getFirst("grant_type")).isEqualTo("authorization_code");
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private RestClient.RequestBodySpec mockGoogleOAuthRestClient(RestClient mockRestClient, String accessToken) {
+        RestClient.RequestBodyUriSpec postUriSpec = mock(RestClient.RequestBodyUriSpec.class);
+        RestClient.RequestBodySpec postBodySpec = mock(RestClient.RequestBodySpec.class);
+        RestClient.ResponseSpec tokenResponseSpec = mock(RestClient.ResponseSpec.class);
+
+        when(mockRestClient.post()).thenReturn(postUriSpec);
+        when(postUriSpec.uri(eq("https://oauth2.googleapis.com/token"))).thenReturn(postBodySpec);
+        when(postBodySpec.contentType(MediaType.APPLICATION_FORM_URLENCODED)).thenReturn(postBodySpec);
+        when(postBodySpec.body(any(Object.class))).thenReturn(postBodySpec);
+        when(postBodySpec.retrieve()).thenReturn(tokenResponseSpec);
+        when(tokenResponseSpec.body(any(ParameterizedTypeReference.class)))
+                .thenReturn(Map.of("access_token", accessToken));
+
+        RestClient.RequestHeadersUriSpec getUriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+        RestClient.RequestHeadersSpec getHeadersSpec = mock(RestClient.RequestHeadersSpec.class);
+        RestClient.ResponseSpec userResponseSpec = mock(RestClient.ResponseSpec.class);
+
+        when(mockRestClient.get()).thenReturn(getUriSpec);
+        when(getUriSpec.uri(eq("https://www.googleapis.com/oauth2/v3/userinfo"))).thenReturn(getHeadersSpec);
+        when(getHeadersSpec.header(anyString(), any())).thenReturn(getHeadersSpec);
+        when(getHeadersSpec.retrieve()).thenReturn(userResponseSpec);
+        when(userResponseSpec.body(any(ParameterizedTypeReference.class)))
+                .thenReturn(Map.of(
+                        "sub", "google-sub-789",
+                        "email", "googledev@example.com",
+                        "name", "Google Dev",
+                        "picture", "https://google.com/avatar.png",
+                        "email_verified", true
+                ));
+
+        return postBodySpec;
     }
 }
