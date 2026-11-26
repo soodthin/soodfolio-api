@@ -7,6 +7,7 @@ import com.soodfolio.api.service.impl.GitHubServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,7 +31,12 @@ class GitHubServiceTest {
     void setUp() {
         RestClient.Builder restClientBuilder = RestClient.builder();
         mockServer = MockRestServiceServer.bindTo(restClientBuilder).build();
-        gitHubService = new GitHubServiceImpl(restClientBuilder);
+        RestClient restClient = restClientBuilder
+                .baseUrl("https://api.github.com")
+                .defaultHeader(HttpHeaders.USER_AGENT, "SoodFolio-App")
+                .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github.v3+json")
+                .build();
+        gitHubService = new GitHubServiceImpl(restClient);
     }
 
     @Test
@@ -82,7 +88,7 @@ class GitHubServiceTest {
 
         assertThatThrownBy(() -> gitHubService.getUserRepos("nonexistent-user"))
                 .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessageContaining("Tài khoản GitHub 'nonexistent-user' không tồn tại.");
+                .hasMessage("github.user_not_found");
 
         mockServer.verify();
     }
@@ -96,7 +102,7 @@ class GitHubServiceTest {
 
         assertThatThrownBy(() -> gitHubService.getUserRepos("octocat"))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Giới hạn tốc độ gọi GitHub API đã đạt mức tối đa");
+                .hasMessage("github.rate_limited");
 
         mockServer.verify();
     }
@@ -106,7 +112,7 @@ class GitHubServiceTest {
     void shouldThrowBadRequestWhenUsernameIsBlank() {
         assertThatThrownBy(() -> gitHubService.getUserRepos("   "))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Tên người dùng GitHub không được để trống.");
+                .hasMessage("github.username_required");
     }
 
     @Test
@@ -114,7 +120,7 @@ class GitHubServiceTest {
     void shouldThrowBadRequestWhenUsernameIsNull() {
         assertThatThrownBy(() -> gitHubService.getUserRepos(null))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Tên người dùng GitHub không được để trống.");
+                .hasMessage("github.username_required");
     }
 
     @Test
@@ -141,7 +147,7 @@ class GitHubServiceTest {
 
         assertThatThrownBy(() -> gitHubService.getUserRepos("octocat"))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("Không thể kết nối tới máy chủ GitHub API");
+                .hasMessage("github.connection_error");
 
         mockServer.verify();
     }

@@ -24,6 +24,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -90,7 +92,7 @@ class WebSecurityConfigTest {
                 .isPublished(true)
                 .build();
 
-        when(portfolioService.getPortfolioByUsername("alex")).thenReturn(Optional.of(dto));
+        when(portfolioService.getPortfolioByUsername(eq("alex"), any())).thenReturn(Optional.of(dto));
 
         mockMvc.perform(get("/portfolios/alex"))
                 .andExpect(status().isOk())

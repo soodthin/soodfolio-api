@@ -262,5 +262,79 @@ class ProjectControllerTest {
                 .andExpect(jsonPath("$.error").value("Conflict"))
                 .andExpect(jsonPath("$.message").value("common.concurrency_conflict"));
     }
+
+    @Test
+    @DisplayName("POST /portfolios/me/projects/import-github - 400 Bad Request on javascript: URL (Stored XSS prevention)")
+    void shouldRejectJavaScriptUrlInGitHubImport() throws Exception {
+        com.soodfolio.api.dto.GitHubImportProjectRequest xssRequest = com.soodfolio.api.dto.GitHubImportProjectRequest.builder()
+                .repoName("evil-repo")
+                .githubUrl("javascript:alert(1)")
+                .liveUrl("https://safe.example.com")
+                .build();
+
+        mockMvc.perform(post("/portfolios/me/projects/import-github")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(xssRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.githubUrl").exists());
+    }
+
+    @Test
+    @DisplayName("PUT /portfolios/me/projects/{id} - 200 OK when updating seeded project with /images/... imageUrl")
+    void shouldAllowSeededImagesPathInProjectUpdate() throws Exception {
+        UUID projectId = sampleProjectDto.getId();
+        ProjectRequestDto updateReq = ProjectRequestDto.builder()
+                .title("Seeded Project")
+                .imageUrl("/images/flexiconnect1.png")
+                .build();
+
+        when(projectService.updateProject(eq(userId), eq(projectId), any(ProjectRequestDto.class)))
+                .thenReturn(sampleProjectDto);
+
+        mockMvc.perform(put("/portfolios/me/projects/{id}", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("GET /portfolios/me/projects/not-a-uuid - 400 Bad Request via GlobalExceptionHandler")
+    void shouldReturn400OnInvalidUuidPathParam() throws Exception {
+        mockMvc.perform(get("/portfolios/me/projects/not-a-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("common.invalid_parameter"));
+    }
+
+    @Test
+    @DisplayName("POST /portfolios/me/projects - 400 Bad Request on malformed JSON")
+    void shouldReturn400OnMalformedJson() throws Exception {
+        mockMvc.perform(post("/portfolios/me/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("common.malformed_json"));
+    }
+
+    @Test
+    @DisplayName("PUT /portfolios/me/projects/{id} - 409 Conflict with data_integrity_violation on DataIntegrityViolationException")
+    void shouldReturn409WithDataIntegrityMessage() throws Exception {
+        UUID projectId = sampleProjectDto.getId();
+        ProjectRequestDto updateReq = ProjectRequestDto.builder()
+                .title("Duplicate Constraint")
+                .build();
+
+        when(projectService.updateProject(eq(userId), eq(projectId), any(ProjectRequestDto.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        mockMvc.perform(put("/portfolios/me/projects/{id}", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("common.data_integrity_violation"));
+    }
 }
 

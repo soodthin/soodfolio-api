@@ -16,43 +16,45 @@ public class AuthCookieHelper {
     @Value("${app.cookie.secure:false}")
     private boolean cookieSecure;
 
+    @Value("${app.cookie.same-site:Lax}")
+    private String cookieSameSite;
+
+    @Value("${app.cookie.domain:}")
+    private String cookieDomain;
+
     public ResponseCookie createRefreshTokenCookie(String refreshToken) {
-        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, refreshToken != null ? refreshToken : "")
-                .httpOnly(true)
-                .secure(cookieSecure)
-                .path(AUTH_COOKIE_PATH)
-                .maxAge(Duration.ofDays(7))
-                .sameSite("Lax")
-                .build();
+        return buildCookie(REFRESH_TOKEN_COOKIE_NAME, refreshToken != null ? refreshToken : "", Duration.ofDays(7));
     }
 
     public ResponseCookie createClearRefreshTokenCookie() {
-        return ResponseCookie.from(REFRESH_TOKEN_COOKIE_NAME, "")
-                .httpOnly(true)
-                .secure(cookieSecure)
-                .path(AUTH_COOKIE_PATH)
-                .maxAge(Duration.ZERO)
-                .sameSite("Lax")
-                .build();
+        return buildCookie(REFRESH_TOKEN_COOKIE_NAME, "", Duration.ZERO);
     }
 
     public ResponseCookie createOAuthStateCookie(String state) {
-        return ResponseCookie.from(OAUTH_STATE_COOKIE_NAME, state != null ? state : "")
-                .httpOnly(true)
-                .secure(cookieSecure)
-                .path(AUTH_COOKIE_PATH)
-                .maxAge(Duration.ofSeconds(300))
-                .sameSite("Lax")
-                .build();
+        return buildCookie(OAUTH_STATE_COOKIE_NAME, state != null ? state : "", Duration.ofSeconds(300));
     }
 
     public ResponseCookie createClearOAuthStateCookie() {
-        return ResponseCookie.from(OAUTH_STATE_COOKIE_NAME, "")
+        return buildCookie(OAUTH_STATE_COOKIE_NAME, "", Duration.ZERO);
+    }
+
+    private ResponseCookie buildCookie(String name, String value, Duration maxAge) {
+        String effectiveSameSite = (cookieSameSite != null && !cookieSameSite.isBlank())
+                ? cookieSameSite.trim()
+                : "Lax";
+        boolean effectiveSecure = cookieSecure || "None".equalsIgnoreCase(effectiveSameSite);
+
+        ResponseCookie.ResponseCookieBuilder builder = ResponseCookie.from(name, value)
                 .httpOnly(true)
-                .secure(cookieSecure)
+                .secure(effectiveSecure)
                 .path(AUTH_COOKIE_PATH)
-                .maxAge(Duration.ZERO)
-                .sameSite("Lax")
-                .build();
+                .maxAge(maxAge)
+                .sameSite(effectiveSameSite);
+
+        if (cookieDomain != null && !cookieDomain.isBlank()) {
+            builder.domain(cookieDomain.trim());
+        }
+
+        return builder.build();
     }
 }

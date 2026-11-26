@@ -16,6 +16,8 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.UUID;
 
@@ -137,8 +139,12 @@ public class AuthController {
             @Valid @RequestBody AuthDtos.OAuthExchangeRequest request,
             @CookieValue(name = AuthCookieHelper.OAUTH_STATE_COOKIE_NAME, required = false) String cookieState
     ) {
-        if (request.getState() == null || request.getState().isBlank() || cookieState == null || !request.getState().equals(cookieState)) {
-            throw new BadRequestException("CSRF State không hợp lệ hoặc đã hết hạn.");
+        if (request.getState() == null || request.getState().isBlank()
+                || cookieState == null || cookieState.isBlank()
+                || !MessageDigest.isEqual(
+                        request.getState().getBytes(StandardCharsets.UTF_8),
+                        cookieState.getBytes(StandardCharsets.UTF_8))) {
+            throw new BadRequestException("auth.oauth_state_invalid");
         }
 
         AuthDtos.AuthResponse response = authService.exchangeOAuthCode(request);

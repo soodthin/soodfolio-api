@@ -88,4 +88,22 @@ class I18nServiceTest {
         assertThat(viDict).isNotEmpty();
         assertThat(viDict.get("common.success")).isEqualTo("Thành công");
     }
+
+    @Test
+    @DisplayName("Should resolve unified Phase 5 error keys in both English and Vietnamese")
+    void shouldResolveUnifiedPhase5ErrorKeysInBothLanguages() {
+        Locale vi = Locale.forLanguageTag("vi");
+        assertThat(i18nService.getMessage("auth.oauth_state_invalid", Locale.ENGLISH))
+                .contains("Invalid or expired OAuth CSRF state");
+        assertThat(i18nService.getMessage("auth.oauth_state_invalid", vi))
+                .contains("CSRF State không hợp lệ");
+        assertThat(i18nService.getMessage("ai.timeout", Locale.ENGLISH))
+                .contains("did not respond within 8 seconds");
+        assertThat(i18nService.getMessage("ai.timeout", vi))
+                .contains("không thể phản hồi trong 8 giây");
+        assertThat(i18nService.getMessage("github.user_not_found", Locale.ENGLISH))
+                .contains("GitHub account not found");
+        assertThat(i18nService.getMessage("github.user_not_found", vi))
+                .contains("Tài khoản GitHub không tồn tại");
+    }
 }

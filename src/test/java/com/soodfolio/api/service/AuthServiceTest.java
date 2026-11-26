@@ -502,6 +502,7 @@ class AuthServiceTest {
         RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-pkce");
 
         ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
         ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
         ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
         ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
@@ -546,6 +547,7 @@ class AuthServiceTest {
         RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-nopkce");
 
         ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
         ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
         ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
         ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
@@ -587,6 +589,7 @@ class AuthServiceTest {
         RestClient.RequestBodySpec postBodySpec = mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-blank");
 
         ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
         ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
         ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
         ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
@@ -619,6 +622,53 @@ class AuthServiceTest {
         assertThat(form.containsKey("code_verifier")).isFalse();
         assertThat(form.getFirst("code")).isEqualTo("google-auth-code-blank-verifier");
         assertThat(form.getFirst("grant_type")).isEqualTo("authorization_code");
+    }
+
+    @Test
+    @DisplayName("exchangeOAuthCode should not cache plaintext tokens in RAM across sequential calls")
+    void shouldNotCachePlaintextTokensInRamAcrossSequentialOAuthExchanges() {
+        RestClient mockRestClient = mock(RestClient.class);
+        mockGoogleOAuthRestClient(mockRestClient, "mock-google-token-nocache");
+
+        ReflectionTestUtils.setField(authService, "restClient", mockRestClient);
+        ReflectionTestUtils.setField(authService, "allowedRedirectUrisConfig", "http://localhost:3000/auth/callback/google");
+        ReflectionTestUtils.setField(authService, "googleClientId", "test-google-client-id");
+        ReflectionTestUtils.setField(authService, "googleClientSecret", "test-google-client-secret");
+
+        User existingUser = User.builder()
+                .id(UUID.randomUUID())
+                .email("googledev@example.com")
+                .fullName("Google Dev")
+                .role("ROLE_USER")
+                .authProvider("GOOGLE")
+                .build();
+        Portfolio existingPortfolio = Portfolio.builder()
+                .id(UUID.randomUUID())
+                .user(existingUser)
+                .username("googledev")
+                .build();
+        RefreshToken rt = RefreshToken.builder()
+                .token("hashed")
+                .rawToken("raw-refresh")
+                .user(existingUser)
+                .build();
+
+        when(userRepository.findByEmail("googledev@example.com")).thenReturn(Optional.of(existingUser));
+        when(portfolioRepository.findByUserId(existingUser.getId())).thenReturn(Optional.of(existingPortfolio));
+        when(tokenProvider.generateAccessToken(any())).thenReturn("jwt-1", "jwt-2");
+        when(refreshTokenService.createRefreshToken(existingUser)).thenReturn(rt);
+
+        AuthDtos.OAuthExchangeRequest request = AuthDtos.OAuthExchangeRequest.builder()
+                .provider("GOOGLE")
+                .code("same-code-not-cached")
+                .redirectUri("http://localhost:3000/auth/callback/google")
+                .build();
+
+        AuthDtos.AuthResponse first = authService.exchangeOAuthCode(request);
+        AuthDtos.AuthResponse second = authService.exchangeOAuthCode(request);
+
+        assertThat(first.getAccessToken()).isEqualTo("jwt-1");
+        assertThat(second.getAccessToken()).isEqualTo("jwt-2");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

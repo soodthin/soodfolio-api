@@ -17,6 +17,7 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -263,7 +264,7 @@ class AuthControllerTest {
                         .cookie(new Cookie("soodfolio_oauth_state", "expected-state")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("CSRF State không hợp lệ hoặc đã hết hạn."));
+                .andExpect(jsonPath("$.message").value("auth.oauth_state_invalid"));
 
         verify(authService, never()).exchangeOAuthCode(any());
     }
@@ -280,7 +281,7 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("CSRF State không hợp lệ hoặc đã hết hạn."));
+                .andExpect(jsonPath("$.message").value("auth.oauth_state_invalid"));
 
         verify(authService, never()).exchangeOAuthCode(any());
     }
@@ -298,7 +299,7 @@ class AuthControllerTest {
                         .cookie(new Cookie("soodfolio_oauth_state", "state-genuine")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("CSRF State không hợp lệ hoặc đã hết hạn."));
+                .andExpect(jsonPath("$.message").value("auth.oauth_state_invalid"));
 
         verify(authService, never()).exchangeOAuthCode(any());
     }
@@ -344,6 +345,24 @@ class AuthControllerTest {
                 "auth-code-valid".equals(r.getCode()) &&
                 validState.equals(r.getState())
         ));
+    }
+
+    @Test
+    @DisplayName("GET /auth/oauth/state - enforces Secure when SameSite=None and applies Domain when configured")
+    void shouldApplySameSiteNoneSecureAndDomainOnOAuthStateCookie() throws Exception {
+        ReflectionTestUtils.setField(cookieHelper, "cookieSameSite", "None");
+        ReflectionTestUtils.setField(cookieHelper, "cookieDomain", ".soodfolio.dev");
+        ReflectionTestUtils.setField(cookieHelper, "cookieSecure", false);
+
+        mockMvc.perform(get("/auth/oauth/state"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").isNotEmpty())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+                        containsString("soodfolio_oauth_state="),
+                        containsString("SameSite=None"),
+                        containsString("Secure"),
+                        containsString("Domain=.soodfolio.dev")
+                )));
     }
 
     @Test

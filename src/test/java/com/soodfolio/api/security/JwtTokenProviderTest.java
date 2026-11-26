@@ -45,6 +45,20 @@ class JwtTokenProviderTest {
     }
 
     @Test
+    @DisplayName("Should cache SecretKey in @PostConstruct and fallback safely if @PostConstruct was skipped")
+    void shouldCacheSigningKeyAndFallbackSafely() {
+        assertThat(ReflectionTestUtils.getField(jwtTokenProvider, "signingKey")).isNotNull();
+
+        JwtTokenProvider uninitializedProvider = new JwtTokenProvider();
+        ReflectionTestUtils.setField(uninitializedProvider, "jwtSecret", TEST_SECRET);
+        ReflectionTestUtils.setField(uninitializedProvider, "jwtExpirationMs", DEFAULT_EXPIRATION_MS);
+
+        String token = uninitializedProvider.generateAccessToken(userPrincipal);
+        assertThat(uninitializedProvider.validateToken(token)).isTrue();
+        assertThat(uninitializedProvider.getUserIdFromJWT(token)).isEqualTo(userPrincipal.getId());
+    }
+
+    @Test
     @DisplayName("Should read default 15-minute expiration (900000 ms) from configuration")
     void shouldReadDefaultExpirationFromConfiguration() {
         assertThat(jwtTokenProvider.getExpirationMs()).isEqualTo(900000L);

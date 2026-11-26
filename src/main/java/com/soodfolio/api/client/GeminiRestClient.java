@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
 import java.util.List;
@@ -29,7 +30,7 @@ public class GeminiRestClient {
     public GeminiRestClient(
             RestClient.Builder restClientBuilder,
             @Value("${app.gemini.api-key:}") String apiKey,
-            @Value("${app.gemini.model:gemini-3.5-flash-lite}") String model,
+            @Value("${app.gemini.model:gemini-2.5-flash-lite}") String model,
             @Value("${app.gemini.base-url:https://generativelanguage.googleapis.com}") String baseUrl,
             @Value("${app.gemini.timeout-seconds:8}") int timeoutSeconds
     ) {
@@ -57,7 +58,7 @@ public class GeminiRestClient {
     public String generateContent(String systemPrompt, String userPrompt) {
         if (apiKey == null || apiKey.trim().isEmpty()) {
             log.warn("GEMINI_API_KEY is not configured.");
-            throw new AiServiceUnavailableException("Dịch vụ AI chưa được cấu hình khóa truy cập (GEMINI_API_KEY).");
+            throw new AiServiceUnavailableException("ai.api_key_missing");
         }
 
         GeminiApiRequest requestPayload = GeminiApiRequest.builder()
@@ -84,24 +85,27 @@ public class GeminiRestClient {
             GeminiApiResponse response = restClient.post()
                     .uri(uriBuilder -> uriBuilder
                             .path("/v1beta/models/{model}:generateContent")
-                            .queryParam("key", apiKey)
                             .build(model))
+                    .header("x-goog-api-key", apiKey)
                     .body(requestPayload)
                     .retrieve()
                     .body(GeminiApiResponse.class);
 
             if (response == null || response.extractFirstText() == null) {
-                throw new AiServiceUnavailableException("Không nhận được dữ liệu phản hồi từ mô hình AI.");
+                throw new AiServiceUnavailableException("ai.empty_response");
             }
 
             return cleanJsonMarkdown(response.extractFirstText());
 
         } catch (ResourceAccessException ex) {
-            log.error("Gemini API call timed out or network connectivity failed (8s limit): {}", ex.getMessage());
-            throw new AiServiceUnavailableException("Dịch vụ AI không thể phản hồi trong 8 giây. Vui lòng thử lại sau.", ex);
+            log.error("Gemini API call timed out or network connectivity failed (8s limit): {}", ex.getClass().getSimpleName());
+            throw new AiServiceUnavailableException("ai.timeout", ex);
+        } catch (RestClientResponseException ex) {
+            log.error("Gemini API returned HTTP error: status={}", ex.getStatusCode().value());
+            throw new AiServiceUnavailableException("ai.connection_error", ex);
         } catch (RestClientException ex) {
-            log.error("Gemini API returned error: {}", ex.getMessage());
-            throw new AiServiceUnavailableException("Không thể kết nối đến máy chủ AI của Google. Vui lòng thử lại sau.", ex);
+            log.error("Gemini API returned error: {}", ex.getClass().getSimpleName());
+            throw new AiServiceUnavailableException("ai.connection_error", ex);
         }
     }
 

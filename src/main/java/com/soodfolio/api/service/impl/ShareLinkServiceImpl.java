@@ -143,25 +143,20 @@ public class ShareLinkServiceImpl implements ShareLinkService {
         ShareLink link = shareLinkRepository.findByIdAndPortfolioId(linkId, portfolio.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("ShareLink", "id", linkId));
 
-        List<ShareLinkTelemetry> telemetries = telemetryRepository.findByShareLinkId(link.getId());
+        List<ShareLinkTelemetryRepository.SlideTelemetryAggregate> slideAggregates =
+                telemetryRepository.aggregateBySlideKey(link.getId());
 
-        long totalDwellSeconds = telemetries.stream()
-                .mapToLong(ShareLinkTelemetry::getDwellSeconds)
+        long totalDwellSeconds = slideAggregates.stream()
+                .mapToLong(agg -> agg.getTotalDwellSeconds() != null ? agg.getTotalDwellSeconds() : 0L)
                 .sum();
 
-        // Group by slideKey to compute stats
-        Map<String, List<ShareLinkTelemetry>> bySlide = telemetries.stream()
-                .collect(Collectors.groupingBy(ShareLinkTelemetry::getSlideKey));
-
-        List<SlideTelemetryStatDto> slideStats = bySlide.entrySet().stream()
-                .map(entry -> {
-                    String slideKey = entry.getKey();
-                    List<ShareLinkTelemetry> items = entry.getValue();
-                    long sumDwell = items.stream().mapToLong(ShareLinkTelemetry::getDwellSeconds).sum();
-                    long count = items.size();
+        List<SlideTelemetryStatDto> slideStats = slideAggregates.stream()
+                .map(agg -> {
+                    long sumDwell = agg.getTotalDwellSeconds() != null ? agg.getTotalDwellSeconds() : 0L;
+                    long count = agg.getViewCount() != null ? agg.getViewCount() : 0L;
                     double avg = count > 0 ? (double) sumDwell / count : 0.0;
                     return SlideTelemetryStatDto.builder()
-                            .slideKey(slideKey)
+                            .slideKey(agg.getSlideKey())
                             .totalDwellSeconds(sumDwell)
                             .viewCount(count)
                             .avgDwellSeconds(Math.round(avg * 10.0) / 10.0)
@@ -170,11 +165,11 @@ public class ShareLinkServiceImpl implements ShareLinkService {
                 .sorted(Comparator.comparingLong(SlideTelemetryStatDto::getTotalDwellSeconds).reversed())
                 .toList();
 
-        // Device breakdown
-        Map<String, Long> deviceBreakdown = telemetries.stream()
-                .collect(Collectors.groupingBy(
-                        t -> t.getDeviceType() != null ? t.getDeviceType() : "UNKNOWN",
-                        Collectors.counting()
+        Map<String, Long> deviceBreakdown = telemetryRepository.aggregateByDeviceType(link.getId()).stream()
+                .collect(Collectors.toMap(
+                        agg -> agg.getDeviceType() != null ? agg.getDeviceType() : "UNKNOWN",
+                        agg -> agg.getViewCount() != null ? agg.getViewCount() : 0L,
+                        Long::sum
                 ));
 
         LocalDateTime lastViewedAt = telemetryRepository
@@ -287,9 +282,23 @@ public class ShareLinkServiceImpl implements ShareLinkService {
             dto.setShowSkills(allowedSlideIds.stream().anyMatch(s -> s.equalsIgnoreCase("skills")));
             dto.setShowContact(allowedSlideIds.stream().anyMatch(s -> s.equalsIgnoreCase("contact")));
             dto.setShowProjects(allowedSlideIds.stream().anyMatch(s -> s.equalsIgnoreCase("projects") || s.startsWith("project-")));
+
+            if (!dto.isShowProjects()) {
+                dto.setProjects(List.of());
+            }
+            if (!dto.isShowExperience()) {
+                dto.setExperiences(List.of());
+            }
+            if (!dto.isShowEducation()) {
+                dto.setEducations(List.of());
+            }
+            if (!dto.isShowSkills()) {
+                dto.setSkills(List.of());
+            }
         }
 
         // Filter projects by ID if project IDs are specified in allowedSlideIds
+        boolean hasProjectPrefix = allowedSlideIds.stream().anyMatch(s -> s.startsWith("project-"));
         List<String> targetProjectIds = allowedSlideIds.stream()
                 .map(s -> s.startsWith("project-") ? s.substring("project-".length()) : s)
                 .toList();
@@ -298,7 +307,7 @@ public class ShareLinkServiceImpl implements ShareLinkService {
             boolean hasSpecificMatch = dto.getProjects().stream()
                     .anyMatch(p -> p.getId() != null && targetProjectIds.contains(p.getId().toString()));
 
-            if (hasSpecificMatch) {
+            if (hasProjectPrefix || hasSpecificMatch) {
                 dto.setProjects(dto.getProjects().stream()
                         .filter(p -> p.getId() != null && targetProjectIds.contains(p.getId().toString()))
                         .toList());
@@ -306,6 +315,7 @@ public class ShareLinkServiceImpl implements ShareLinkService {
         }
 
         // Filter experiences by ID if experience IDs are specified in allowedSlideIds
+        boolean hasExpPrefix = allowedSlideIds.stream().anyMatch(s -> s.startsWith("exp-"));
         List<String> targetExperienceIds = allowedSlideIds.stream()
                 .map(s -> s.startsWith("exp-") ? s.substring("exp-".length()) : s)
                 .toList();
@@ -314,7 +324,7 @@ public class ShareLinkServiceImpl implements ShareLinkService {
             boolean hasSpecificMatch = dto.getExperiences().stream()
                     .anyMatch(e -> e.getId() != null && targetExperienceIds.contains(e.getId().toString()));
 
-            if (hasSpecificMatch) {
+            if (hasExpPrefix || hasSpecificMatch) {
                 dto.setExperiences(dto.getExperiences().stream()
                         .filter(e -> e.getId() != null && targetExperienceIds.contains(e.getId().toString()))
                         .toList());

@@ -1,9 +1,7 @@
 package com.soodfolio.api.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.soodfolio.api.dto.GitHubImportProjectRequest;
 import com.soodfolio.api.dto.GitHubRepoDto;
-import com.soodfolio.api.dto.PortfolioResponseDto.ProjectDto;
 import com.soodfolio.api.entity.Portfolio;
 import com.soodfolio.api.entity.SocialLink;
 import com.soodfolio.api.entity.User;
@@ -13,7 +11,6 @@ import com.soodfolio.api.repository.SocialLinkRepository;
 import com.soodfolio.api.security.UserPrincipal;
 import com.soodfolio.api.service.GitHubService;
 import com.soodfolio.api.service.I18nService;
-import com.soodfolio.api.service.ProjectService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,11 +32,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -49,9 +43,6 @@ class GitHubProjectControllerTest {
 
     @Mock
     private GitHubService gitHubService;
-
-    @Mock
-    private ProjectService projectService;
 
     @Mock
     private PortfolioRepository portfolioRepository;
@@ -155,38 +146,6 @@ class GitHubProjectControllerTest {
     }
 
     @Test
-    @DisplayName("POST /portfolios/me/github/import should import repository and return 201 Created")
-    void shouldImportGitHubRepoSuccessfully() throws Exception {
-        GitHubImportProjectRequest request = GitHubImportProjectRequest.builder()
-                .repoName("my-awesome-tool")
-                .githubUrl("https://github.com/alexdev/my-awesome-tool")
-                .language("Go")
-                .topics(List.of("cli", "devtools"))
-                .description("A blazing fast CLI tool")
-                .build();
-
-        ProjectDto projectDto = ProjectDto.builder()
-                .id(UUID.randomUUID())
-                .title("My Awesome Tool")
-                .subtitle("my-awesome-tool")
-                .techStack(List.of("Go", "cli", "devtools"))
-                .build();
-
-        when(projectService.importFromGitHub(eq(userId), any(GitHubImportProjectRequest.class)))
-                .thenReturn(projectDto);
-
-        mockMvc.perform(post("/portfolios/me/github/import")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.title").value("My Awesome Tool"))
-                .andExpect(jsonPath("$.subtitle").value("my-awesome-tool"))
-                .andExpect(jsonPath("$.techStack[0]").value("Go"));
-
-        verify(projectService).importFromGitHub(eq(userId), any(GitHubImportProjectRequest.class));
-    }
-
-    @Test
     @DisplayName("GET /portfolios/me/github/repos when GitHub returns empty array should return 200 OK and empty array []")
     void shouldReturnEmptyListWhenGitHubReturnsNoRepos() throws Exception {
         when(gitHubService.getUserRepos("emptyuser")).thenReturn(List.of());
@@ -199,41 +158,6 @@ class GitHubProjectControllerTest {
                 .andExpect(jsonPath("$.length()").value(0));
 
         verify(gitHubService).getUserRepos("emptyuser");
-    }
-
-    @Test
-    @DisplayName("POST /portfolios/me/github/import with complex kebab-case repo name should return 201 Created and formatted title")
-    void shouldImportComplexKebabCaseRepoSuccessfully() throws Exception {
-        GitHubImportProjectRequest request = GitHubImportProjectRequest.builder()
-                .repoName("kafka-stream-event-pipeline")
-                .githubUrl("https://github.com/alexdev/kafka-stream-event-pipeline")
-                .language("Kotlin")
-                .topics(List.of("kafka", "event-driven", "docker"))
-                .description("Real-time distributed streaming pipeline")
-                .build();
-
-        ProjectDto projectDto = ProjectDto.builder()
-                .id(UUID.randomUUID())
-                .title("Kafka Stream Event Pipeline")
-                .subtitle("kafka-stream-event-pipeline")
-                .role("Lead Developer / Creator")
-                .periodText("Present")
-                .techStack(List.of("Kotlin", "kafka", "event-driven", "docker"))
-                .orderIndex(3)
-                .build();
-
-        when(projectService.importFromGitHub(eq(userId), any(GitHubImportProjectRequest.class)))
-                .thenReturn(projectDto);
-
-        mockMvc.perform(post("/portfolios/me/github/import")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.title").value("Kafka Stream Event Pipeline"))
-                .andExpect(jsonPath("$.orderIndex").value(3))
-                .andExpect(jsonPath("$.techStack[0]").value("Kotlin"));
-
-        verify(projectService).importFromGitHub(eq(userId), any(GitHubImportProjectRequest.class));
     }
 
     @Test

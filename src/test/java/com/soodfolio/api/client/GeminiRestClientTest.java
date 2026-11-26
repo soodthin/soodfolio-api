@@ -21,9 +21,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class GeminiRestClientTest {
 
     private static final String TEST_API_KEY = "test-gemini-api-key-12345";
-    private static final String TEST_MODEL = "gemini-3.5-flash-lite";
+    private static final String TEST_MODEL = "gemini-2.5-flash-lite";
     private static final String BASE_URL = "https://generativelanguage.googleapis.com";
-    private static final String EXPECTED_URI = BASE_URL + "/v1beta/models/" + TEST_MODEL + ":generateContent?key=" + TEST_API_KEY;
+    private static final String EXPECTED_URI = BASE_URL + "/v1beta/models/" + TEST_MODEL + ":generateContent";
 
     private MockRestServiceServer mockServer;
     private GeminiRestClient geminiRestClient;
@@ -61,6 +61,8 @@ class GeminiRestClientTest {
         mockServer.expect(requestTo(EXPECTED_URI))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Content-Type", MediaType.APPLICATION_JSON_VALUE))
+                .andExpect(header("x-goog-api-key", TEST_API_KEY))
+                .andExpect(request -> assertThat(request.getURI().toString()).doesNotContain("key="))
                 .andExpect(jsonPath("$.contents[0].parts[0].text").value("Raw text prompt"))
                 .andExpect(jsonPath("$.systemInstruction.parts[0].text").value("System instructions"))
                 .andExpect(jsonPath("$.generationConfig.temperature").value(0.2))
@@ -113,11 +115,11 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> clientWithoutKey.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("chưa được cấu hình khóa truy cập");
+                .hasMessage("ai.api_key_missing");
 
         assertThatThrownBy(() -> clientWithNullKey.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("chưa được cấu hình khóa truy cập");
+                .hasMessage("ai.api_key_missing");
     }
 
     @Test
@@ -129,7 +131,7 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> geminiRestClient.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("không thể phản hồi trong 8 giây");
+                .hasMessage("ai.timeout");
 
         mockServer.verify();
     }
@@ -143,7 +145,7 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> geminiRestClient.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("không thể phản hồi trong 8 giây");
+                .hasMessage("ai.timeout");
 
         mockServer.verify();
     }
@@ -157,7 +159,7 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> geminiRestClient.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("Không thể kết nối đến máy chủ AI của Google");
+                .hasMessage("ai.connection_error");
 
         mockServer.verify();
     }
@@ -173,7 +175,7 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> geminiRestClient.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("Không nhận được dữ liệu phản hồi từ mô hình AI");
+                .hasMessage("ai.empty_response");
 
         mockServer.verify();
     }
@@ -199,7 +201,7 @@ class GeminiRestClientTest {
 
         assertThatThrownBy(() -> geminiRestClient.generateContent("sys", "user"))
                 .isInstanceOf(AiServiceUnavailableException.class)
-                .hasMessageContaining("Không nhận được dữ liệu phản hồi từ mô hình AI");
+                .hasMessage("ai.empty_response");
 
         mockServer.verify();
     }

@@ -14,8 +14,15 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Component
@@ -113,15 +120,34 @@ public class CloudinaryFileStorageProvider implements FileStorageProvider {
             }
         };
 
+        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+
+        TreeMap<String, String> paramsToSign = new TreeMap<>();
+        if (folder != null && !folder.isBlank()) {
+            paramsToSign.put("folder", folder);
+        }
+        if (publicId != null && !publicId.isBlank()) {
+            paramsToSign.put("public_id", publicId);
+        }
+        paramsToSign.put("timestamp", timestamp);
+
+        String signature = computeSignature(paramsToSign, apiSecret);
+
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", resource);
-        body.add("folder", folder);
-        body.add("public_id", publicId);
+        body.add("api_key", apiKey);
+        body.add("timestamp", timestamp);
+        if (folder != null && !folder.isBlank()) {
+            body.add("folder", folder);
+        }
+        if (publicId != null && !publicId.isBlank()) {
+            body.add("public_id", publicId);
+        }
+        body.add("signature", signature);
 
         try {
             Map<String, Object> response = restClient.post()
                     .uri(endpoint)
-                    .headers(headers -> headers.setBasicAuth(apiKey, apiSecret))
                     .contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(body)
                     .retrieve()
@@ -186,6 +212,19 @@ public class CloudinaryFileStorageProvider implements FileStorageProvider {
         }
 
         return new ParsedCredentials(host.trim(), key.trim(), secret.trim());
+    }
+
+    private static String computeSignature(TreeMap<String, String> sortedParams, String apiSecret) {
+        String serialized = sortedParams.entrySet().stream()
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(Collectors.joining("&"));
+        String payload = serialized + apiSecret;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-1").digest(payload.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-1 algorithm unavailable", e);
+        }
     }
 
     private static RestClient buildDefaultRestClient() {

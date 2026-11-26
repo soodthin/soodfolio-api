@@ -2,6 +2,7 @@ package com.soodfolio.api.service.storage;
 
 import com.soodfolio.api.exception.BadRequestException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ public class LocalFileStorageProvider implements FileStorageProvider {
 
     private final Path rootUploadPath;
 
+    @Autowired
     public LocalFileStorageProvider(@Value("${app.upload.dir:uploads}") String uploadDir) {
         this(Paths.get(uploadDir).toAbsolutePath().normalize());
     }

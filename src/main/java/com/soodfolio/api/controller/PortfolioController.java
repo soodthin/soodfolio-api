@@ -4,6 +4,7 @@ import com.soodfolio.api.dto.AnalyticsDtos.RecordViewRequestDto;
 import com.soodfolio.api.dto.AnalyticsDtos.ViewCountResponseDto;
 import com.soodfolio.api.dto.PortfolioResponseDto;
 import com.soodfolio.api.dto.UpdatePortfolioRequestDto;
+import com.soodfolio.api.dto.UpdatePortfolioStatusRequestDto;
 import com.soodfolio.api.exception.InvalidCredentialsException;
 import com.soodfolio.api.exception.ResourceNotFoundException;
 import com.soodfolio.api.security.UserPrincipal;
@@ -33,7 +34,7 @@ public class PortfolioController {
     @Operation(summary = "Get current authenticated user's portfolio", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<PortfolioResponseDto> getMyPortfolio(@AuthenticationPrincipal UserPrincipal userPrincipal) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để truy cập thông tin portfolio.");
+            throw new InvalidCredentialsException("auth.unauthorized");
         }
         PortfolioResponseDto dto = portfolioService.getPortfolioByUserId(userPrincipal.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Portfolio", "userId", userPrincipal.getId()));
@@ -47,7 +48,7 @@ public class PortfolioController {
             @Valid @RequestBody UpdatePortfolioRequestDto request
     ) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để thực hiện thao tác này.");
+            throw new InvalidCredentialsException("auth.unauthorized");
         }
         PortfolioResponseDto dto = portfolioService.updatePortfolio(userPrincipal.getId(), request);
         return ResponseEntity.ok(dto);
@@ -57,20 +58,22 @@ public class PortfolioController {
     @Operation(summary = "Update published visibility status", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<PortfolioResponseDto> updateStatus(
             @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @RequestBody Map<String, Boolean> body
+            @Valid @RequestBody UpdatePortfolioStatusRequestDto request
     ) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để thực hiện thao tác này.");
+            throw new InvalidCredentialsException("auth.unauthorized");
         }
-        boolean isPublished = body.getOrDefault("isPublished", true);
-        PortfolioResponseDto dto = portfolioService.updatePublishedStatus(userPrincipal.getId(), isPublished);
+        PortfolioResponseDto dto = portfolioService.updatePublishedStatus(userPrincipal.getId(), request.getIsPublished());
         return ResponseEntity.ok(dto);
     }
 
     @GetMapping("/{username}")
-    @Operation(summary = "Get full portfolio by username", description = "Returns complete portfolio data for the public slide deck")
-    public ResponseEntity<PortfolioResponseDto> getPortfolio(@PathVariable String username) {
-        PortfolioResponseDto dto = portfolioService.getPortfolioByUsername(username)
+    @Operation(summary = "Get full portfolio by username", description = "Returns complete portfolio data for the public slide deck (or draft preview for authenticated owner)")
+    public ResponseEntity<PortfolioResponseDto> getPortfolio(
+            @PathVariable String username,
+            @AuthenticationPrincipal UserPrincipal userPrincipal
+    ) {
+        PortfolioResponseDto dto = portfolioService.getPortfolioByUsername(username, userPrincipal)
                 .orElseThrow(() -> new ResourceNotFoundException("Portfolio", "username", username));
         return ResponseEntity.ok(dto);
     }

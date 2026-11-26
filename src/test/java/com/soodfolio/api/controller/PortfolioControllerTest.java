@@ -35,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -220,7 +221,7 @@ class PortfolioControllerTest {
     @DisplayName("GET /portfolios/{username} - 200 OK for public view")
     void shouldReturnPublicPortfolio() throws Exception {
 
-        when(portfolioService.getPortfolioByUsername("soodthin")).thenReturn(Optional.of(samplePortfolioDto));
+        when(portfolioService.getPortfolioByUsername(eq("soodthin"), any())).thenReturn(Optional.of(samplePortfolioDto));
 
         mockMvc.perform(get("/portfolios/soodthin"))
                 .andExpect(status().isOk())
@@ -230,7 +231,7 @@ class PortfolioControllerTest {
     @Test
     @DisplayName("GET /portfolios/{username} - 404 Not Found when username does not exist")
     void shouldReturn404WhenUsernameNotFound() throws Exception {
-        when(portfolioService.getPortfolioByUsername("unknown_user")).thenReturn(Optional.empty());
+        when(portfolioService.getPortfolioByUsername(eq("unknown_user"), any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get("/portfolios/unknown_user"))
                 .andExpect(status().isNotFound())
@@ -240,7 +241,7 @@ class PortfolioControllerTest {
     @Test
     @DisplayName("GET /portfolios/{username} - 404 Not Found when anonymous guest accesses draft portfolio")
     void shouldReturn404WhenAnonymousGuestAccessesDraftPortfolio() throws Exception {
-        when(portfolioService.getPortfolioByUsername("draftuser"))
+        when(portfolioService.getPortfolioByUsername(eq("draftuser"), isNull()))
                 .thenThrow(new ResourceNotFoundException("Portfolio", "username", "draftuser"));
 
         mockMvc.perform(get("/portfolios/draftuser")
@@ -252,7 +253,7 @@ class PortfolioControllerTest {
     @Test
     @DisplayName("GET /portfolios/{username} - 404 Not Found when non-owner accesses draft portfolio")
     void shouldReturn404WhenOtherUserAccessesDraftPortfolio() throws Exception {
-        when(portfolioService.getPortfolioByUsername("draftuser"))
+        when(portfolioService.getPortfolioByUsername(eq("draftuser"), any()))
                 .thenThrow(new ResourceNotFoundException("Portfolio", "username", "draftuser"));
 
         mockMvc.perform(get("/portfolios/draftuser"))
@@ -270,7 +271,7 @@ class PortfolioControllerTest {
                 .isPublished(false)
                 .build();
 
-        when(portfolioService.getPortfolioByUsername("draftuser"))
+        when(portfolioService.getPortfolioByUsername(eq("draftuser"), eq(testPrincipal)))
                 .thenReturn(Optional.of(draftDto));
 
         mockMvc.perform(get("/portfolios/draftuser"))
@@ -325,5 +326,38 @@ class PortfolioControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("common.concurrency_conflict"));
+    }
+
+    @Test
+    @DisplayName("PATCH /portfolios/me/status - 400 Bad Request when isPublished is null")
+    void shouldRejectNullIsPublishedStatus() throws Exception {
+        mockMvc.perform(patch("/portfolios/me/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isPublished\": null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.validationErrors.isPublished").exists());
+    }
+
+    @Test
+    @DisplayName("GET /portfolios/{username} - passes UserPrincipal so owner can preview DRAFT while non-owner gets 404")
+    void shouldPassUserPrincipalForOwnerDraftPreviewAndReturn404ForNonOwner() throws Exception {
+        PortfolioResponseDto draftDto = PortfolioResponseDto.builder()
+                .username("soodthin")
+                .title("Draft Deck")
+                .isPublished(false)
+                .build();
+
+        when(portfolioService.getPortfolioByUsername("soodthin", testPrincipal))
+                .thenReturn(Optional.of(draftDto));
+        when(portfolioService.getPortfolioByUsername("soodthin", null))
+                .thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/portfolios/soodthin"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Draft Deck"));
+
+        mockMvc.perform(get("/portfolios/soodthin").header("X-Anonymous", "true"))
+                .andExpect(status().isNotFound());
     }
 }

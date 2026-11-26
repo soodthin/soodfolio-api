@@ -3,6 +3,7 @@ package com.soodfolio.api.controller;
 import com.soodfolio.api.dto.ShareLinkDtos.*;
 import com.soodfolio.api.exception.InvalidCredentialsException;
 import com.soodfolio.api.security.UserPrincipal;
+import com.soodfolio.api.service.I18nService;
 import com.soodfolio.api.service.ShareLinkService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -26,6 +27,7 @@ import java.util.UUID;
 public class ShareLinkController {
 
     private final ShareLinkService shareLinkService;
+    private final I18nService i18nService;
 
     @PostMapping
     @Operation(summary = "Create a targeted company share link with optional expiry and view limits")
@@ -55,7 +57,7 @@ public class ShareLinkController {
     ) {
         ensureAuthenticated(userPrincipal);
         shareLinkService.revokeShareLink(userPrincipal.getId(), linkId);
-        return ResponseEntity.ok(Map.of("message", "Đã thu hồi link ứng tuyển thành công."));
+        return ResponseEntity.ok(Map.of("message", i18nService.getMessage("share_link.revoked_success")));
     }
 
     @GetMapping("/{linkId}/analytics")
@@ -70,7 +72,7 @@ public class ShareLinkController {
 
     private void ensureAuthenticated(UserPrincipal userPrincipal) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để thực hiện thao tác này.");
+            throw new InvalidCredentialsException("auth.unauthorized");
         }
     }
 }

@@ -1,8 +1,6 @@
 package com.soodfolio.api.controller;
 
-import com.soodfolio.api.dto.GitHubImportProjectRequest;
 import com.soodfolio.api.dto.GitHubRepoDto;
-import com.soodfolio.api.dto.PortfolioResponseDto.ProjectDto;
 import com.soodfolio.api.entity.Portfolio;
 import com.soodfolio.api.entity.SocialLink;
 import com.soodfolio.api.exception.BadRequestException;
@@ -13,15 +11,12 @@ import com.soodfolio.api.repository.PortfolioRepository;
 import com.soodfolio.api.repository.SocialLinkRepository;
 import com.soodfolio.api.security.UserPrincipal;
 import com.soodfolio.api.service.GitHubService;
-import com.soodfolio.api.service.ProjectService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -33,12 +28,11 @@ import java.util.Optional;
 @RequestMapping("/portfolios/me/github")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "GitHub Integration", description = "APIs for GitHub integration and 1-click project repository import")
+@Tag(name = "GitHub Integration", description = "APIs for GitHub integration")
 @SecurityRequirement(name = "bearerAuth")
 public class GitHubProjectController {
 
     private final GitHubService gitHubService;
-    private final ProjectService projectService;
     private final PortfolioRepository portfolioRepository;
     private final SocialLinkRepository socialLinkRepository;
 
@@ -66,7 +60,7 @@ public class GitHubProjectController {
             }
 
             if (targetUsername == null || targetUsername.isBlank()) {
-                throw new BadRequestException("Không tìm thấy liên kết GitHub trong hồ sơ. Vui lòng cung cấp tham số username.");
+                throw new BadRequestException("github.link_missing");
             }
 
         }
@@ -75,20 +69,9 @@ public class GitHubProjectController {
         return ResponseEntity.ok(repos);
     }
 
-    @PostMapping("/import")
-    @Operation(summary = "1-Click import a public GitHub repository as a new project slide")
-    public ResponseEntity<ProjectDto> importProject(
-            @AuthenticationPrincipal UserPrincipal userPrincipal,
-            @Valid @RequestBody GitHubImportProjectRequest request
-    ) {
-        validateAuthenticated(userPrincipal);
-        ProjectDto imported = projectService.importFromGitHub(userPrincipal.getId(), request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(imported);
-    }
-
     private void validateAuthenticated(UserPrincipal userPrincipal) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để thực hiện thao tác này.");
+            throw new InvalidCredentialsException("auth.unauthorized");
         }
     }
 

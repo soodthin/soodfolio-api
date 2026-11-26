@@ -4,6 +4,7 @@ import com.soodfolio.api.dto.PortfolioResponseDto.SocialLinkDto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.util.List;
@@ -15,22 +16,31 @@ import java.util.List;
 @Builder
 public class UpdatePortfolioRequestDto {
 
+    @Size(max = 255)
     private String fullName;
 
     @Pattern(regexp = "^$|^(https?://|/uploads/|/api/v1/uploads/|/images/).*", message = "{validation.url.invalid}")
     private String avatarUrl;
 
     @NotBlank(message = "{validation.portfolio.title.not_blank}")
+    @Size(max = 255)
     private String title;
 
+    @Size(max = 255)
     private String tagline;
+
     private String bio;
+
+    @Size(max = 100)
     private String statusText;
 
     @Pattern(regexp = "^$|^(https?://|/api/v1/uploads/).*", message = "{validation.url.invalid}")
     private String resumeUrl;
 
+    @Size(max = 20)
     private String themeMode;
+
+    @Size(max = 10000)
     private String themeConfig;
 
     @Builder.Default

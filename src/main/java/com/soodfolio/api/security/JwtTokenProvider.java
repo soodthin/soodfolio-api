@@ -24,6 +24,8 @@ public class JwtTokenProvider {
     @Value("${app.jwt.expiration-ms:900000}")
     private long jwtExpirationMs;
 
+    private SecretKey signingKey;
+
     @PostConstruct
     public void validateJwtSecret() {
         if (jwtSecret == null || jwtSecret.isBlank()) {
@@ -38,10 +40,11 @@ public class JwtTokenProvider {
         if (decodedKey.length < 32) {
             throw new IllegalStateException("JWT secret key must be at least 256 bits (32 bytes), but got " + (decodedKey.length * 8) + " bits (" + decodedKey.length + " bytes)");
         }
+        this.signingKey = Keys.hmacShaKeyFor(decodedKey);
     }
 
     private Key key() {
-        return Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
+        return signingKey != null ? signingKey : Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
     }
 
     public String generateAccessToken(UserPrincipal userPrincipal) {

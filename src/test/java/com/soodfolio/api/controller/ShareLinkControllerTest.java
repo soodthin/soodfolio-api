@@ -158,6 +158,8 @@ class ShareLinkControllerTest {
     void shouldRevokeShareLinkSuccessfully() throws Exception {
         UUID linkId = UUID.randomUUID();
         doNothing().when(shareLinkService).revokeShareLink(userId, linkId);
+        when(i18nService.getMessage("share_link.revoked_success"))
+                .thenReturn("Đã thu hồi link ứng tuyển thành công.");
 
         mockMvc.perform(delete("/portfolios/me/links/" + linkId))
                 .andExpect(status().isOk())

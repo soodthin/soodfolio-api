@@ -36,3 +36,5 @@ app:
     enabled: false
   rate-limit:
     public-enabled: true
+  scheduling:
+    enabled: false

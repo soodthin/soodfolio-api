@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -35,6 +36,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
@@ -84,12 +86,19 @@ public class AuthServiceImpl implements AuthService {
     @Value("${app.frontend.base-url:http://localhost:3000}")
     private String frontendBaseUrl;
 
-    private final RestClient restClient = RestClient.create();
+    private final RestClient restClient = buildOAuthRestClient();
 
-    // Concurrency guards to prevent duplicate external token exchange with GitHub / Google
+    // Concurrency guard to prevent duplicate in-flight external token exchange with GitHub / Google
     private final Map<String, CompletableFuture<AuthDtos.AuthResponse>> activeOAuthExchanges = new ConcurrentHashMap<>();
-    private final Map<String, AuthDtos.AuthResponse> recentOAuthExchanges = new ConcurrentHashMap<>();
-    private final Map<String, Long> recentOAuthTimestamps = new ConcurrentHashMap<>();
+
+    private static RestClient buildOAuthRestClient() {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(4));
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
+        return RestClient.builder()
+                .requestFactory(requestFactory)
+                .build();
+    }
 
     @Override
     @Transactional
@@ -364,23 +373,11 @@ public class AuthServiceImpl implements AuthService {
         String code = request.getCode() != null ? request.getCode().trim() : "";
         String cacheKey = provider + ":" + code;
 
-        // Clean up entries older than 60 seconds
-        long now = System.currentTimeMillis();
-        recentOAuthTimestamps.entrySet().removeIf(entry -> now - entry.getValue() > 60_000);
-        recentOAuthExchanges.keySet().removeIf(k -> !recentOAuthTimestamps.containsKey(k));
-
-        // 1. Return cached response for recent duplicate exchange (e.g. StrictMode double mount or network retry)
-        AuthDtos.AuthResponse cached = recentOAuthExchanges.get(cacheKey);
-        if (cached != null) {
-            log.info("[SOODFOLIO] Returning cached OAuth exchange for duplicate request: {}", cacheKey);
-            return cached;
-        }
-
-        // 2. Coordinate concurrent in-flight requests for the exact same (provider, code)
+        // Coordinate concurrent in-flight requests for the exact same (provider, code)
         CompletableFuture<AuthDtos.AuthResponse> newFuture = new CompletableFuture<>();
         CompletableFuture<AuthDtos.AuthResponse> existingFuture = activeOAuthExchanges.putIfAbsent(cacheKey, newFuture);
         if (existingFuture != null) {
-            log.info("[SOODFOLIO] Awaiting concurrent in-flight OAuth exchange for key: {}", cacheKey);
+            log.info("[SOODFOLIO] Awaiting concurrent in-flight OAuth exchange for key: {}", provider);
             try {
                 return existingFuture.get(15, TimeUnit.SECONDS);
             } catch (Exception e) {
@@ -391,8 +388,6 @@ public class AuthServiceImpl implements AuthService {
 
         try {
             AuthDtos.AuthResponse response = doExchangeOAuthCode(request);
-            recentOAuthExchanges.put(cacheKey, response);
-            recentOAuthTimestamps.put(cacheKey, System.currentTimeMillis());
             newFuture.complete(response);
             return response;
         } catch (Throwable t) {

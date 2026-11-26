@@ -127,6 +127,7 @@ class ExperienceControllerTest {
         ExperienceRequestDto request = ExperienceRequestDto.builder()
                 .roleTitle("Senior Backend Engineer")
                 .companyName("Tech Corp")
+                .periodText("2024 - Present")
                 .build();
 
         when(experienceService.createExperience(eq(userId), any(ExperienceRequestDto.class))).thenReturn(sampleExperienceDto);
@@ -139,11 +140,12 @@ class ExperienceControllerTest {
     }
 
     @Test
-    @DisplayName("POST /portfolios/me/experiences - 400 Bad Request when role or company is blank (@Valid)")
+    @DisplayName("POST /portfolios/me/experiences - 400 Bad Request when role, company or periodText is blank (@Valid)")
     void shouldRejectInvalidExperiencePayload() throws Exception {
         ExperienceRequestDto invalidRequest = ExperienceRequestDto.builder()
                 .roleTitle("") // Blank violates @NotBlank
                 .companyName("")
+                .periodText("")
                 .build();
 
         mockMvc.perform(post("/portfolios/me/experiences")
@@ -152,7 +154,8 @@ class ExperienceControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.validationErrors.roleTitle").exists())
-                .andExpect(jsonPath("$.validationErrors.companyName").exists());
+                .andExpect(jsonPath("$.validationErrors.companyName").exists())
+                .andExpect(jsonPath("$.validationErrors.periodText").exists());
     }
 
     @Test

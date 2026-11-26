@@ -516,6 +516,93 @@ class ShareLinkServiceTest {
         assertThat(dto.getExperiences().get(0).getId()).isEqualTo(UUID.fromString("00000000-0000-0000-0000-000000000010"));
     }
 
+    @Test
+    @DisplayName("Should clear hidden slide arrays and return empty array when project-/exp- IDs do not match")
+    void shouldClearHiddenSlidesAndUnmatchedSpecificSlideIds() throws JsonProcessingException {
+        samplePortfolioDto.setEducations(List.of(PortfolioResponseDto.EducationDto.builder()
+                .id(UUID.randomUUID())
+                .institution("Test Uni")
+                .build()));
+        samplePortfolioDto.setSkills(List.of(PortfolioResponseDto.SkillDto.builder()
+                .id(UUID.randomUUID())
+                .name("Java")
+                .build()));
+
+        ShareLink link = ShareLink.builder()
+                .id(UUID.randomUUID())
+                .portfolio(portfolio)
+                .snapshot(sampleSnapshot)
+                .tokenHash(computeSha256("token-strict-filter"))
+                .companyName("Strict Corp")
+                .allowedSlideIds(List.of("project-99999999-9999-9999-9999-999999999999"))
+                .viewCount(0)
+                .isRevoked(false)
+                .build();
+
+        when(shareLinkRepository.findByTokenHash(computeSha256("token-strict-filter"))).thenReturn(Optional.of(link));
+        when(shareLinkRepository.incrementViewCountIfAllowed(eq(link.getId()), any(LocalDateTime.class))).thenReturn(1);
+        when(objectMapper.readValue(sampleSnapshot.getSnapshotData(), PortfolioResponseDto.class)).thenReturn(samplePortfolioDto);
+
+        PublicDeckResponse result = shareLinkService.getPublicDeck("token-strict-filter");
+
+        assertThat(result.getPortfolio().isShowProjects()).isTrue();
+        assertThat(result.getPortfolio().getProjects()).isEmpty();
+        assertThat(result.getPortfolio().isShowExperience()).isFalse();
+        assertThat(result.getPortfolio().getExperiences()).isEmpty();
+        assertThat(result.getPortfolio().isShowEducation()).isFalse();
+        assertThat(result.getPortfolio().getEducations()).isEmpty();
+        assertThat(result.getPortfolio().isShowSkills()).isFalse();
+        assertThat(result.getPortfolio().getSkills()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should aggregate link analytics via DB-side projections without loading all rows")
+    void shouldAggregateLinkAnalyticsViaDbProjections() {
+        UUID linkId = UUID.randomUUID();
+        ShareLink link = ShareLink.builder()
+                .id(linkId)
+                .portfolio(portfolio)
+                .companyName("VNG")
+                .viewCount(5)
+                .build();
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate slide1 =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate.class);
+        when(slide1.getSlideKey()).thenReturn("projects");
+        when(slide1.getTotalDwellSeconds()).thenReturn(100L);
+        when(slide1.getViewCount()).thenReturn(3L);
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate slide2 =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate.class);
+        when(slide2.getSlideKey()).thenReturn("hero");
+        when(slide2.getTotalDwellSeconds()).thenReturn(25L);
+        when(slide2.getViewCount()).thenReturn(2L);
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate devDesktop =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate.class);
+        when(devDesktop.getDeviceType()).thenReturn("DESKTOP");
+        when(devDesktop.getViewCount()).thenReturn(4L);
+
+        LocalDateTime lastSeen = LocalDateTime.now();
+
+        when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
+        when(shareLinkRepository.findByIdAndPortfolioId(linkId, portfolioId)).thenReturn(Optional.of(link));
+        when(telemetryRepository.aggregateBySlideKey(linkId)).thenReturn(List.of(slide2, slide1));
+        when(telemetryRepository.aggregateByDeviceType(linkId)).thenReturn(List.of(devDesktop));
+        when(telemetryRepository.findTopByShareLinkIdOrderByCreatedAtDesc(linkId))
+                .thenReturn(Optional.of(ShareLinkTelemetry.builder().createdAt(lastSeen).build()));
+
+        TelemetryAnalyticsResponse analytics = shareLinkService.getLinkAnalytics(userId, linkId);
+
+        assertThat(analytics.getTotalDwellSeconds()).isEqualTo(125L);
+        assertThat(analytics.getLastViewedAt()).isEqualTo(lastSeen);
+        assertThat(analytics.getSlideStats()).hasSize(2);
+        assertThat(analytics.getSlideStats().get(0).getSlideKey()).isEqualTo("projects");
+        assertThat(analytics.getSlideStats().get(0).getAvgDwellSeconds()).isEqualTo(33.3);
+        assertThat(analytics.getDeviceBreakdown()).containsEntry("DESKTOP", 4L);
+        verify(telemetryRepository, never()).findByShareLinkId(any());
+    }
+
     // ==========================================
     // 4. recordTelemetry & Analytics Tests
     // ==========================================
@@ -704,14 +791,36 @@ class ShareLinkServiceTest {
         when(portfolioRepository.findByUserId(userId)).thenReturn(Optional.of(portfolio));
         when(shareLinkRepository.findByIdAndPortfolioId(linkId, portfolioId)).thenReturn(Optional.of(link));
 
-        List<ShareLinkTelemetry> telemetryList = List.of(
-                ShareLinkTelemetry.builder().slideKey("hero").dwellSeconds(20).deviceType("DESKTOP").build(),
-                ShareLinkTelemetry.builder().slideKey("hero").dwellSeconds(40).deviceType("DESKTOP").build(),
-                ShareLinkTelemetry.builder().slideKey("projects").dwellSeconds(60).deviceType("MOBILE").build(),
-                ShareLinkTelemetry.builder().slideKey("experience").dwellSeconds(15).deviceType("DESKTOP").build()
-        );
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate sHero =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate.class);
+        when(sHero.getSlideKey()).thenReturn("hero");
+        when(sHero.getTotalDwellSeconds()).thenReturn(60L);
+        when(sHero.getViewCount()).thenReturn(2L);
 
-        when(telemetryRepository.findByShareLinkId(linkId)).thenReturn(telemetryList);
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate sProj =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate.class);
+        when(sProj.getSlideKey()).thenReturn("projects");
+        when(sProj.getTotalDwellSeconds()).thenReturn(60L);
+        when(sProj.getViewCount()).thenReturn(1L);
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate sExp =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.SlideTelemetryAggregate.class);
+        when(sExp.getSlideKey()).thenReturn("experience");
+        when(sExp.getTotalDwellSeconds()).thenReturn(15L);
+        when(sExp.getViewCount()).thenReturn(1L);
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate dDesktop =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate.class);
+        when(dDesktop.getDeviceType()).thenReturn("DESKTOP");
+        when(dDesktop.getViewCount()).thenReturn(3L);
+
+        com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate dMobile =
+                mock(com.soodfolio.api.repository.ShareLinkTelemetryRepository.DeviceTelemetryAggregate.class);
+        when(dMobile.getDeviceType()).thenReturn("MOBILE");
+        when(dMobile.getViewCount()).thenReturn(1L);
+
+        when(telemetryRepository.aggregateBySlideKey(linkId)).thenReturn(List.of(sProj, sHero, sExp));
+        when(telemetryRepository.aggregateByDeviceType(linkId)).thenReturn(List.of(dDesktop, dMobile));
 
         LocalDateTime expectedLastViewed = LocalDateTime.of(2026, 11, 13, 10, 0);
         when(telemetryRepository.findTopByShareLinkIdOrderByCreatedAtDesc(linkId))

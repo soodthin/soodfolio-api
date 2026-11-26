@@ -125,6 +125,23 @@ class AiRateLimiterTest {
     }
 
     @Test
+    @DisplayName("Should evict expired empty windows when userWindows exceeds MAX_ENTRIES")
+    void shouldEvictExpiredEmptyWindowsWhenExceedingMaxEntries() {
+        @SuppressWarnings("unchecked")
+        var map = (java.util.Map<UUID, ?>) org.springframework.test.util.ReflectionTestUtils
+                .getField(rateLimiter, "userWindows");
+        assertThat(map).isNotNull();
+
+        for (int i = 0; i < 10_005; i++) {
+            rateLimiter.tryAcquire(UUID.randomUUID());
+        }
+        assertThat(map.size()).isGreaterThan(10_000);
+
+        // Next call triggers eviction check without throwing
+        assertThat(rateLimiter.tryAcquire(UUID.randomUUID())).isTrue();
+    }
+
+    @Test
     @DisplayName("Should clear all rate limits across all users")
     void shouldClearAllUsers() {
         for (int i = 0; i < 15; i++) {

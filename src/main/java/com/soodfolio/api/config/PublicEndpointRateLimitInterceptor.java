@@ -47,8 +47,16 @@ public class PublicEndpointRateLimitInterceptor implements HandlerInterceptor {
 
         if (matchesPattern("/auth/forgot-password", path, uri)) {
             rateLimiter.checkRateLimit("forgot-password", clientIp, 5);
+        } else if (matchesPattern("/auth/register", path, uri)) {
+            rateLimiter.checkRateLimit("register", clientIp, 5);
+        } else if (matchesPattern("/auth/reset-password", path, uri)) {
+            rateLimiter.checkRateLimit("reset-password", clientIp, 5);
         } else if (matchesPattern("/auth/login", path, uri)) {
             rateLimiter.checkRateLimit("login", clientIp, 15);
+        } else if (matchesPattern("/auth/refresh", path, uri)) {
+            rateLimiter.checkRateLimit("refresh", clientIp, 20);
+        } else if (matchesPattern("/auth/oauth/exchange", path, uri)) {
+            rateLimiter.checkRateLimit("oauth-exchange", clientIp, 10);
         } else if (matchesPattern("/portfolios/*/views", path, uri)) {
             rateLimiter.checkRateLimit("views", clientIp, 30);
         } else if (matchesPattern("/public/links/*/telemetry", path, uri)) {
@@ -65,13 +73,6 @@ public class PublicEndpointRateLimitInterceptor implements HandlerInterceptor {
     }
 
     public String extractClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            String[] parts = xff.split(",");
-            if (parts.length > 0 && !parts[0].trim().isEmpty()) {
-                return parts[0].trim();
-            }
-        }
         String remoteAddr = request.getRemoteAddr();
         return (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : "127.0.0.1";
     }

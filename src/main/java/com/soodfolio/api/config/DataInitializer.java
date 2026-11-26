@@ -113,7 +113,7 @@ public class DataInitializer implements CommandLineRunner {
                 .tagline("SOFTWARE ENGINEER · FULL-STACK DEVELOPER")
                 .bio("Final-year Computer Science student at Ho Chi Minh City Open University who has built and deployed several real web products, from database design to frontend and backend. Comfortable with Java, Python, JavaScript, TypeScript, C++, and frameworks like React and Spring Boot. I combine solid fundamental engineering with modern AI-assisted workflows to deliver high quality, reliable software quickly.")
                 .statusText("AVAILABLE FOR DEVELOPER ROLES · READY TO DEPLOY")
-                .resumeUrl("#transmit")
+                .resumeUrl(null)
                 .themeMode("DARK")
                 .isPublished(true)
                 .build();

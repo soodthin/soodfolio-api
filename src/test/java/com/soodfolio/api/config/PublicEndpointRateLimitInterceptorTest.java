@@ -57,23 +57,14 @@ class PublicEndpointRateLimitInterceptorTest {
     }
 
     @Test
-    @DisplayName("Should extract client IP from X-Forwarded-For first entry")
-    void shouldExtractClientIpFromXForwardedFor() {
+    @DisplayName("Should ignore X-Forwarded-For spoofing header and use RemoteAddr")
+    void shouldIgnoreXForwardedForSpoofingAndUseRemoteAddr() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Forwarded-For", "203.0.113.10, 10.0.0.1, 192.168.1.1");
+        request.addHeader("X-Forwarded-For", "203.0.113.10, 10.0.0.1");
+        request.setRemoteAddr("198.51.100.77");
 
         String ip = interceptor.extractClientIp(request);
-        assertThat(ip).isEqualTo("203.0.113.10");
-    }
-
-    @Test
-    @DisplayName("Should trim and extract single IP from X-Forwarded-For")
-    void shouldTrimAndExtractSingleIpFromXff() {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Forwarded-For", "   198.51.100.25   ");
-
-        String ip = interceptor.extractClientIp(request);
-        assertThat(ip).isEqualTo("198.51.100.25");
+        assertThat(ip).isEqualTo("198.51.100.77");
     }
 
     @Test
@@ -87,7 +78,7 @@ class PublicEndpointRateLimitInterceptorTest {
     }
 
     @Test
-    @DisplayName("Should fallback to 127.0.0.1 when both X-Forwarded-For and RemoteAddr are absent")
+    @DisplayName("Should fallback to 127.0.0.1 when RemoteAddr is absent")
     void shouldFallbackToDefaultWhenAllIpSourcesAbsent() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr(null);
@@ -204,7 +195,11 @@ class PublicEndpointRateLimitInterceptorTest {
                 .build();
 
         mockMvc.perform(post("/auth/login")
-                        .header("X-Forwarded-For", "203.0.113.99")
+                        .with(req -> {
+                            req.setRemoteAddr("203.0.113.99");
+                            return req;
+                        })
+                        .header("X-Forwarded-For", "1.2.3.4")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"test@example.com\",\"password\":\"secret\"}"))
                 .andExpect(status().isTooManyRequests())
@@ -213,6 +208,32 @@ class PublicEndpointRateLimitInterceptorTest {
                 .andExpect(jsonPath("$.message").value(rateLimitMsg))
                 .andExpect(jsonPath("$.path").value("/auth/login"))
                 .andExpect(jsonPath("$.timestamp").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("Should enforce rate limits on /auth/register, /auth/reset-password, /auth/refresh, and /auth/oauth/exchange")
+    void shouldEnforceRateLimitsOnAdditionalAuthEndpoints() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        MockHttpServletRequest registerReq = new MockHttpServletRequest("POST", "/auth/register");
+        registerReq.setRemoteAddr("10.0.0.11");
+        assertThat(interceptor.preHandle(registerReq, response, new Object())).isTrue();
+        verify(rateLimiter).checkRateLimit("register", "10.0.0.11", 5);
+
+        MockHttpServletRequest resetReq = new MockHttpServletRequest("POST", "/auth/reset-password");
+        resetReq.setRemoteAddr("10.0.0.12");
+        assertThat(interceptor.preHandle(resetReq, response, new Object())).isTrue();
+        verify(rateLimiter).checkRateLimit("reset-password", "10.0.0.12", 5);
+
+        MockHttpServletRequest refreshReq = new MockHttpServletRequest("POST", "/auth/refresh");
+        refreshReq.setRemoteAddr("10.0.0.13");
+        assertThat(interceptor.preHandle(refreshReq, response, new Object())).isTrue();
+        verify(rateLimiter).checkRateLimit("refresh", "10.0.0.13", 20);
+
+        MockHttpServletRequest oauthReq = new MockHttpServletRequest("POST", "/auth/oauth/exchange");
+        oauthReq.setRemoteAddr("10.0.0.14");
+        assertThat(interceptor.preHandle(oauthReq, response, new Object())).isTrue();
+        verify(rateLimiter).checkRateLimit("oauth-exchange", "10.0.0.14", 10);
     }
 
     @RestController

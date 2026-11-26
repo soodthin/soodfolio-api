@@ -39,7 +39,7 @@ public class AiController {
             @Valid @RequestBody AiPolishRequestDto request
     ) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để sử dụng tính năng AI.");
+            throw new InvalidCredentialsException("ai.login_required");
         }
         aiRateLimiter.checkRateLimit(userPrincipal.getId());
         AiPolishResponseDto response = aiService.polishText(request);
@@ -56,7 +56,7 @@ public class AiController {
             @Valid @RequestBody AiThemeSuggestRequestDto request
     ) {
         if (userPrincipal == null) {
-            throw new InvalidCredentialsException("Yêu cầu đăng nhập để sử dụng tính năng AI.");
+            throw new InvalidCredentialsException("ai.login_required");
         }
         aiRateLimiter.checkRateLimit(userPrincipal.getId());
         AiThemeSuggestResponseDto response = aiService.suggestTheme(request);

@@ -2,6 +2,7 @@ package com.soodfolio.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.util.List;
@@ -16,9 +17,11 @@ public class SkillDtos {
     @Builder
     public static class SkillRequestDto {
         @NotBlank(message = "{validation.skill.category.not_blank}")
+        @Size(max = 100)
         private String category;
 
         @NotBlank(message = "{validation.skill.name.not_blank}")
+        @Size(max = 100)
         private String name;
     }
 

@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -16,6 +17,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -88,12 +90,36 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.BAD_REQUEST, i18nService.getMessage("upload.server_size_exceeded"), request);
     }
 
-    // 6. 409 Conflict - Optimistic Locking & Data Integrity Concurrency Failures
-    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class, DataIntegrityViolationException.class})
+    // 6. 409 Conflict - Optimistic Locking Concurrency Failures
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
     public ResponseEntity<ErrorResponseDto> handleOptimisticLockingFailure(
             Exception ex, HttpServletRequest request) {
         log.warn("Optimistic locking or concurrency conflict: {}", ex.getMessage());
         return buildErrorResponse(HttpStatus.CONFLICT, i18nService.getMessage("common.concurrency_conflict"), request);
+    }
+
+    // 6b. 409 Conflict - Database Data Integrity Constraint Violations
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponseDto> handleDataIntegrityViolation(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+        log.warn("Data integrity violation: {}", ex.getClass().getSimpleName());
+        return buildErrorResponse(HttpStatus.CONFLICT, i18nService.getMessage("common.data_integrity_violation"), request);
+    }
+
+    // 6c. 400 Bad Request - Malformed JSON Body
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponseDto> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+        log.warn("Malformed JSON request body: {}", ex.getClass().getSimpleName());
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, i18nService.getMessage("common.malformed_json"), request);
+    }
+
+    // 6d. 400 Bad Request - Invalid Path/Query Parameter Type (e.g., invalid UUID)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponseDto> handleMethodArgumentTypeMismatch(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        log.warn("Invalid request parameter '{}': {}", ex.getName(), ex.getClass().getSimpleName());
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, i18nService.getMessage("common.invalid_parameter"), request);
     }
 
     // 7. 404 Not Found - Spring Boot 3.4 Resource Not Found
